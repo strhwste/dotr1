@@ -50,6 +50,7 @@ const KEY_KEEP_PIN: &str = "keep_pin";
 const KEY_USB_DRIVE: &str = "usb_drive";
 const KEY_USB_MODEM: &str = "usb_modem";
 const KEY_VPN: &str = "vpn";
+const KEY_STT_BACKEND: &str = "stt_backend";
 const NO_LIMIT: &str = "none";
 const SAID_AS_TEXT: &str = "text";
 const SAID_AS_VOICE: &str = "voice";
@@ -123,6 +124,84 @@ impl Tools {
     }
 }
 
+/// The most bytes a remote endpoint's address may take, the settings keeping it inline.
+pub const STT_ADDRESS_MAX: usize = 128;
+
+/// A remote endpoint's address, kept inline so that the settings stay `Copy`.
+#[derive(Clone, Copy)]
+pub struct Address {
+    bytes: [u8; STT_ADDRESS_MAX],
+    len: u8,
+}
+
+impl Address {
+    /// The address `word` holds, where it is neither empty nor longer than `STT_ADDRESS_MAX` bytes.
+    pub fn parse(word: &str) -> Option<Address> {
+        let bytes = word.as_bytes();
+        if bytes.is_empty() || bytes.len() > STT_ADDRESS_MAX {
+            return None;
+        }
+        let mut address = Address { bytes: [0; STT_ADDRESS_MAX], len: bytes.len() as u8 };
+        address.bytes[..bytes.len()].copy_from_slice(bytes);
+        Some(address)
+    }
+
+    /// The address as text.
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+    }
+}
+
+impl PartialEq for Address {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len && self.bytes[..self.len as usize] == other.bytes[..self.len as usize]
+    }
+}
+
+impl Eq for Address {}
+
+impl core::fmt::Debug for Address {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where a recording's words are written down: on the device itself, or at a remote endpoint.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stt {
+    /// The device's own speech server, on the loopback address.
+    Local,
+    /// A remote OpenAI-compatible transcription endpoint, by its address.
+    Remote(Address),
+}
+
+impl Stt {
+    // The word the settings' file keeps the device's own server by.
+    const LOCAL: &str = "local";
+
+    /// The word the settings' file keeps it by.
+    pub fn to_word(self) -> String {
+        match self {
+            Stt::Local => String::from(Self::LOCAL),
+            Stt::Remote(address) => String::from(address.as_str()),
+        }
+    }
+
+    /// The `Stt` that `word` names: the device's own server, or a remote endpoint's address.
+    pub fn parse(word: &str) -> Option<Stt> {
+        let word = word.trim();
+        match word {
+            Self::LOCAL => Some(Stt::Local),
+            word => Address::parse(word).map(Stt::Remote),
+        }
+    }
+
+    /// True where words are written down on the device.
+    pub fn is_local(self) -> bool {
+        matches!(self, Stt::Local)
+    }
+}
+
 /// What the owner has set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
@@ -165,6 +244,8 @@ pub struct Settings {
     pub is_modem: bool,
     /// True where that computer's packets leave through the tunnel alone.
     pub uses_tunnel: bool,
+    /// Where a recording's words are written down: on the device, or at a remote endpoint.
+    pub stt: Stt,
 }
 
 impl Default for Settings {
@@ -194,6 +275,7 @@ impl Default for Settings {
             is_drive_shown: false,
             is_modem: false,
             uses_tunnel: false,
+            stt: Stt::Local,
         }
     }
 }
@@ -700,6 +782,7 @@ impl Settings {
             is_drive_shown: merge_field(self.is_drive_shown, default.is_drive_shown, stored.is_drive_shown),
             is_modem: merge_field(self.is_modem, default.is_modem, stored.is_modem),
             uses_tunnel: merge_field(self.uses_tunnel, default.uses_tunnel, stored.uses_tunnel),
+            stt: merge_field(self.stt, default.stt, stored.stt),
         }
     }
 
@@ -752,6 +835,7 @@ impl Settings {
             is_drive_shown: last_value(text, KEY_USB_DRIVE, switch).unwrap_or(default.is_drive_shown),
             is_modem: last_value(text, KEY_USB_MODEM, switch).unwrap_or(default.is_modem),
             uses_tunnel: last_value(text, KEY_VPN, switch).unwrap_or(default.uses_tunnel),
+            stt: last_value(text, KEY_STT_BACKEND, Stt::parse).unwrap_or(default.stt),
         }
     }
 
@@ -796,6 +880,7 @@ impl Settings {
         line(KEY_USB_DRIVE, &switch_word(self.is_drive_shown));
         line(KEY_USB_MODEM, &switch_word(self.is_modem));
         line(KEY_VPN, &switch_word(self.uses_tunnel));
+        line(KEY_STT_BACKEND, &self.stt.to_word());
         text
     }
 
@@ -812,7 +897,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\nlimit 25\nmodel robot gpt-6.1-terra high\nmodel recollection gpt-6.1-terra high\nmodel notes gpt-6.1-terra high\nmodel news gpt-6.1-terra high\nmodel auto gpt-6.1-terra high\nmodel web gpt-6.1-terra high\nmodel bell gpt-6.1-terra high\nmodel rundowns gpt-6.1-terra high\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\nlimit 25\nmodel robot gpt-6.1-terra high\nmodel recollection gpt-6.1-terra high\nmodel notes gpt-6.1-terra high\nmodel news gpt-6.1-terra high\nmodel auto gpt-6.1-terra high\nmodel web gpt-6.1-terra high\nmodel bell gpt-6.1-terra high\nmodel rundowns gpt-6.1-terra high\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nstt_backend local\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         BRIGHTNESS_SCALE.nearest(percent)
@@ -851,6 +936,7 @@ pub(crate) mod tests {
                 is_drive_shown: true,
                 is_modem: true,
                 uses_tunnel: true,
+                stt: Stt::Remote(Address::parse("http://words.test:4000").unwrap()),
             },
             Settings {
                 brightness: 100,
@@ -882,6 +968,27 @@ pub(crate) mod tests {
             Settings::parse("theme companion deck\ncolours companion deck F\ncolours companion D\n"),
             Settings { colours: [2, 2, 2, 2, 3, 2], ..Settings::default() }
         );
+    }
+
+    #[test]
+    fn stt_backend_reads_and_writes() {
+        // The device's own server is the default, and the word that names it.
+        assert_eq!(Settings::default().stt, Stt::Local);
+        assert_eq!(Settings::parse("").stt, Stt::Local);
+        assert_eq!(Settings::parse("stt_backend local\n").stt, Stt::Local);
+        assert_eq!(Stt::Local.to_word(), "local");
+        // A remote endpoint's address reads, writes back, and survives a round trip.
+        let remote = Stt::Remote(Address::parse("http://words.test:4000").unwrap());
+        assert_eq!(Settings::parse("stt_backend http://words.test:4000\n").stt, remote);
+        assert_eq!(remote.to_word(), "http://words.test:4000");
+        let settings = Settings { stt: remote, ..Settings::default() };
+        assert!(settings.to_text().contains("stt_backend http://words.test:4000\n"), "{}", settings.to_text());
+        assert_eq!(Settings::parse(&settings.to_text()), settings);
+        // The word "local" is the device's own server, never an address; an empty or over-long one is not one either.
+        assert_eq!(Stt::parse("local"), Some(Stt::Local));
+        assert_eq!(Address::parse(""), None);
+        assert_eq!(Address::parse(&"a".repeat(STT_ADDRESS_MAX + 1)), None);
+        assert!(Address::parse(&"a".repeat(STT_ADDRESS_MAX)).is_some());
     }
 
     #[test]
@@ -1013,6 +1120,7 @@ pub(crate) mod tests {
                 is_drive_shown: true,
                 is_modem: true,
                 uses_tunnel: true,
+                stt: Stt::Local,
             },
         );
         assert_eq!(default.merge_stored(stored), stored);
