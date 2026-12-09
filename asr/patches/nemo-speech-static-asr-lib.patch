@@ -1,0 +1,26 @@
+diff --git a/src/asr/CMakeLists.txt b/src/asr/CMakeLists.txt
+index 32a9ee3..97f57cb 100644
+--- a/src/asr/CMakeLists.txt
++++ b/src/asr/CMakeLists.txt
+@@ -3,7 +3,11 @@
+ # ASR pipeline. Builds as SHARED so direct C++ consumers can link it as the
+ # single user-facing .so for this pipeline. Absorbs runtime_ggml internally
+ # (static lib, hidden visibility) so its symbols don't leak into the public
+-# ABI.
++# ABI. NEMO_SPEECH_ASR_LIB_TYPE defaults to SHARED; set it to STATIC for
++# fully static device binaries (e.g. -DNEMO_SPEECH_ASR_LIB_TYPE=STATIC).
++if(NOT DEFINED NEMO_SPEECH_ASR_LIB_TYPE)
++    set(NEMO_SPEECH_ASR_LIB_TYPE SHARED)
++endif()
+ file(GLOB ASR_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
+     "${CMAKE_CURRENT_SOURCE_DIR}/features/*.cpp"
+@@ -18,7 +22,7 @@ file(GLOB ASR_SOURCES CONFIGURE_DEPENDS
+ # (nemo_speech_asr_c) below, not the default-visibility C++ lib.
+ list(REMOVE_ITEM ASR_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/c_api.cpp")
+ 
+-add_library(nemo_speech_asr SHARED ${ASR_SOURCES})
++add_library(nemo_speech_asr ${NEMO_SPEECH_ASR_LIB_TYPE} ${ASR_SOURCES})
+ 
+ # Windows portability: this lib relies on Linux default symbol visibility to
+ # export its public API (AsrModel, runners, read_wav_mono_16k). MSVC/clang-cl

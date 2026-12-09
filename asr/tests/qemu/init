@@ -1,0 +1,64 @@
+#!/bin/busybox sh
+# The smoke-test initramfs's /init: runs the two checks that need no host,
+# brings the network up for the ones that do, then idles until the host kills
+# qemu. Everything it says goes to the serial console.
+export PATH=/bin:/usr/bin:/sbin
+export HOME=/root
+
+# busybox-static ships one binary: create the applet symlinks first.
+/bin/busybox --install -s /bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+MODEL=/opt/asr/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf
+
+echo "=== R1 ASR phase-0 smoke test ==="
+date
+uname -a
+echo "--- staged files ---"
+test -x /usr/bin/nemo-speech && echo "nemo-speech: executable"
+test -f "$MODEL" && echo "model: present"
+
+echo
+echo "--- [1/3] transcribe CLI: 3 s tone, 16 kHz mono ---"
+T0=$(date +%s)
+/usr/bin/nemo-speech transcribe /tmp/test.wav --model "$MODEL" --device cpu --no-warmup 2>&1
+echo "transcribe-exit=$? elapsed=$(( $(date +%s) - T0 ))s"
+
+echo
+echo "--- [2/3] serve: model load, health/ready on loopback ---"
+T0=$(date +%s)
+/usr/bin/nemo-speech serve --asr-model "$MODEL" --device cpu --no-ui --host 0.0.0.0 --port 8080 > /tmp/serve.log 2>&1 &
+SERVE=$!
+i=0
+while [ $i -lt 900 ]; do
+    if /bin/busybox wget -q -O /dev/null http://127.0.0.1:8080/ready 2>/dev/null; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 2
+done
+echo "ready-after=$((i * 2))s serve-pid=$SERVE"
+echo "health: $(/bin/busybox wget -q -O- http://127.0.0.1:8080/health 2>&1)"
+echo "models: $(/bin/busybox wget -q -O- http://127.0.0.1:8080/v1/models 2>&1)"
+echo "--- serve.log tail ---"
+tail -n 20 /tmp/serve.log
+
+echo
+echo "--- [3/3] network up for host-side API tests (hostfwd 18080->8080) ---"
+insmod /lib/modules/virtio_mmio.ko
+insmod /lib/modules/failover.ko
+insmod /lib/modules/net_failover.ko
+insmod /lib/modules/virtio_net.ko
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up
+route add default gw 10.0.2.2
+echo "network configured:"
+ifconfig eth0 | head -n 3
+echo "SMOKE-TEST-IDLE: host may test http://127.0.0.1:18080 (guest 8080)"
+
+# Keep the VM alive until the host finishes its tests; qemu is killed externally.
+while true; do
+    sleep 60
+done
