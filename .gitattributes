@@ -1,0 +1,2 @@
+# What the repository keeps, it keeps with Unix line endings on every computer that checks it out: the tests read files byte for byte -- the settings' fixtures, the prompts the firmware embeds with include_str!, the doc pages tested as pages -- and a checkout's Windows endings fail twenty of them.
+* text=auto eol=lf
