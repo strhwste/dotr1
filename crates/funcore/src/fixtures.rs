@@ -351,8 +351,9 @@ fn signal_store_round_trip() {
     let mut files = BTreeMap::new();
     for path in &paths {
         let (directory, name) = (path.parent().unwrap().strip_prefix(&base).unwrap(), path.file_name().unwrap());
-        let file =
-            device::File::from_path(directory.to_str().unwrap(), name.to_str().unwrap()).expect("a file of the store");
+        // The store's files are named by the device's own paths, whose separators are slashes on every computer.
+        let directory = directory.to_str().unwrap().replace(std::path::MAIN_SEPARATOR, "/");
+        let file = device::File::from_path(&directory, name.to_str().unwrap()).expect("a file of the store");
         files.insert(file, fs::read(path).unwrap());
     }
     assert_eq!(files.len(), 10);
