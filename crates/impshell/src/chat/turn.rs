@@ -1,4 +1,5 @@
 use super::{Robot, files, read};
+use crate::openai::agent;
 use crate::openai::chat::Conversation;
 use crate::voiced::{ChoreRunner, ReadyCheck, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown};
@@ -16,7 +17,8 @@ use r1_funcore::domain::chat::{InputKind, MET_LINE, ONBOARDING_ANSWER, message, 
 use r1_funcore::domain::settings::{Settings, Tool};
 use r1_funcore::domain::signal::robot::Reply as Answered;
 use r1_funcore::domain::voice::{Phase, Query};
-use r1_funcore::openai::chat::answer::{Answer, Call};
+use r1_funcore::openai::agent::Endpoint;
+use r1_funcore::openai::chat::answer::{Answer, Call, Event};
 use r1_funcore::openai::chat::request::{Location, build_tools, function_output, user_message};
 use r1_funcore::openai::fault::Fault;
 use r1_funcore::openai::transcript::Subject;
@@ -115,6 +117,10 @@ impl Shared<Robot> {
         inputs: Vec<Input>,
         (conversation, down): (&mut Conversation, &NetworkDown),
     ) {
+        let agent = self.board.lock().job.agent.clone();
+        if let Some(endpoint) = agent {
+            return self.run_agent_turn(&endpoint, inputs, down);
+        }
         let place = timekeeper::read_location(&self.job.data);
         let city = place.as_ref().map(|place| place.city.as_str());
         // Each item as the thread keeps it, and one that goes with a photo as the turn's requests send it.
@@ -167,6 +173,65 @@ impl Shared<Robot> {
             }
         }
         self.answer(instructions, conversation, (place.as_ref(), &shown));
+    }
+
+    // A turn the owner's agent answers: the messages go to it as one, without the robot's thread, memory or tools,
+    // which the agent keeps its own of; a wake is the robot's own and goes nowhere.
+    fn run_agent_turn(&self, endpoint: &Endpoint, inputs: Vec<Input>, down: &NetworkDown) {
+        let place = timekeeper::read_location(&self.job.data);
+        let city = place.as_ref().map(|place| place.city.as_str());
+        let mut messages = Vec::new();
+        for input in inputs {
+            let Input::Message { query, cut_reply, photo } = input else {
+                continue;
+            };
+            let kind = to_kind(&query);
+            let Some(words) = self.write_message(query, down).filter(|words| has_words(words)) else {
+                let stale = self.board.lock().job.give_back(cut_reply, photo);
+                drop(stale);
+                self.set_current(None);
+                continue;
+            };
+            self.write_entry(EntryKind::User(kind), &words);
+            self.set_current(None);
+            let stamp = message::to_stamp(clock::local(), city, Some(kind));
+            let part = cut_reply.and_then(|round| self.board.lock().job.take_heard_part(round));
+            messages.push(message::to_message(&stamp, part.as_deref(), &words));
+        }
+        if messages.is_empty() {
+            self.set_idle();
+            return;
+        }
+        self.board.lock().job.begin_answer();
+        let has_voice = self.begin_voice();
+        let mut reply = Reply::new(has_voice);
+        self.set_thinking();
+        reply.begin_round(Moment::from_seconds(clock::local()).to_time_text());
+        let result = agent::ask(endpoint, &messages.join("\n\n"), down, |delta| {
+            if let Update::Text(entry) = reply.take_event(Event::Text(delta.into())) {
+                self.set_phase(Phase::Thinking);
+                self.set_current(Some(entry));
+                self.add_passages(reply.take_passages(false));
+            }
+        });
+        if has_voice {
+            self.add_passages(reply.take_passages(true));
+            self.board.lock().job.close_voice();
+            self.board.raise();
+        }
+        self.set_current(None);
+        match result {
+            Ok(text) => {
+                if has_words(&text) {
+                    self.write_entry(EntryKind::Robot, &text);
+                }
+                self.set_phase(Phase::Idle);
+            }
+            Err(fault) => {
+                log!("chat: the agent's turn came to nothing: {fault}");
+                self.fail(&fault);
+            }
+        }
     }
 
     fn instructions(&self, instructions: &mut Option<Instructions>, settings: &Settings) -> String {

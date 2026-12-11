@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod aloud;
 pub mod chat;
 pub mod image;

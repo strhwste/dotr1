@@ -22,6 +22,7 @@ use r1_funcore::domain::settings::Settings;
 use r1_funcore::domain::shelf::Shelf;
 use r1_funcore::domain::signal::robot::Reply;
 use r1_funcore::domain::voice::{Phase, Voice};
+use r1_funcore::openai::agent::Endpoint;
 use r1_funcore::storage::{SaveFault, has_room};
 use std::io;
 use std::sync::Arc;
@@ -320,6 +321,11 @@ impl Part<Robot> {
     /// Takes what the owner has set, which tells the turns their tools.
     pub fn set_settings(&self, settings: Settings) {
         self.shared.board.lock().job.settings = settings;
+    }
+
+    /// Takes the owner's agent's endpoint, which the turns go to while there is one.
+    pub fn set_agent(&self, endpoint: Option<Endpoint>) {
+        self.shared.board.lock().job.agent = endpoint;
     }
 
     /// True while a turn or a settling needs the network.

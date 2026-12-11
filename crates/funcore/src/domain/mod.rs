@@ -1,5 +1,6 @@
 //! Layer 4: what the device does for its owner.
 
+pub mod agent;
 pub mod aloud;
 pub mod app;
 pub mod backlog;

@@ -190,7 +190,7 @@ const TOOLS: [Node; 6] = [
 ];
 pub(super) const MEMORY_ICON: &str = icon!("person_book");
 pub(super) const DAYS_ICON: &str = icon!("calendar_month");
-const ROBOT_SETTINGS: [Node; 8] = [
+const ROBOT_SETTINGS: [Node; 9] = [
     menu(Menu::Tools, icon!("handyman"), &TOOLS),
     setting(scene::CHAT_MODEL, MODEL_ICON, Setting::Model(Task::Chat)),
     setting(scene::CHAT_REASONING, EFFORT_ICON, Setting::Effort(Task::Chat)),
@@ -199,6 +199,7 @@ const ROBOT_SETTINGS: [Node; 8] = [
     screen(scene::MEMORY, MEMORY_ICON, Destination::Memory),
     screen(scene::DAYS, DAYS_ICON, Destination::Days),
     leaf(scene::FORGET, icon!("delete_history"), Use::Forget),
+    leaf(scene::AGENT, icon!("hub"), Use::Agent),
 ];
 const SIGNAL_SETTINGS: [Node; 10] = [
     setting(scene::FETCH, icon!("schedule"), Setting::SignalWake),
@@ -675,6 +676,7 @@ impl Ui {
             Use::Chat => self.open_chat(),
             Use::Forget => self.forget_thread(now_ns),
             Use::Recognizer => self.ask_recognizer(),
+            Use::Agent => self.open_agent(),
             Use::Open(destination) => return self.open_destination(destination),
         }
         None
@@ -874,6 +876,7 @@ impl Ui {
                 Use::Chat => text.push_str(HOLD_TO_TALK),
                 Use::Forget => text.push_str(FORGET_WORD),
                 Use::Recognizer => self.write_recognizer(text),
+                Use::Agent => text.push_str(self.agent_word()),
                 Use::Robot | Use::Open(_) => {}
             }
             return;

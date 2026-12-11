@@ -175,6 +175,8 @@ pub struct Turns {
     pub readout_answer: Option<Reply>,
     /// What the owner has set, from the main loop.
     pub settings: Settings,
+    /// The owner's agent's endpoint, from the main loop: while there is one, the turns go to it.
+    pub agent: Option<crate::openai::agent::Endpoint>,
     photo: Option<Shot>,
     pub report: Report,
     /// The stored values; out while a thread writes them.

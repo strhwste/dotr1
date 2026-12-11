@@ -7,6 +7,7 @@ mod start;
 mod steer;
 
 use crate::about::About;
+use crate::agent::Agent;
 use crate::aloud::Reader;
 use crate::bell::Setter;
 use crate::calls::Calls;
@@ -83,7 +84,7 @@ macro_rules! sources {
 sources! {
     Console, Uevent, Battery, Storage, Camera, Tilt, Gallery, Settings, Radio, Magic, Cost, Time, Logs, Suspend, Memos,
     Scribe, Talk, Editor, Aloud, Rundown, #[cfg(feature = "debug-shell")] Shell, About, Frames, Chat, Keys,
-    Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Recognizer,
+    Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Recognizer, Agent,
 }
 
 fn mark_slot(cmdline: &str) -> bool {
@@ -143,6 +144,7 @@ struct Parts {
     router: Router,
     rundown: Rundown,
     recognizer: Recognizer,
+    agent: Agent,
     account: Account,
     keys: Keys,
     magic: Magic,

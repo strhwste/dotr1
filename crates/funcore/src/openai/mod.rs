@@ -1,6 +1,7 @@
 //! Requests to OpenAI's services and their answers.
 
 pub mod account;
+pub mod agent;
 pub mod aloud;
 pub mod chat;
 pub mod fault;

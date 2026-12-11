@@ -80,6 +80,13 @@ impl App {
             Source::Recognizer => {
                 self.cycle.note_change(self.ui.take_recognizer_report(&self.parts.recognizer.latest()))
             }
+            Source::Agent => {
+                let report = self.parts.agent.latest();
+                if let Some(kept) = &report.kept {
+                    self.parts.chat.set_agent(kept.clone());
+                }
+                self.cycle.note_change(self.ui.take_agent_report(&report, now));
+            }
             Source::Memos => self.serve_memos(now),
             Source::Scribe => self.cycle.note_change(self.ui.take_scribe_report(self.parts.scribe.latest(), now)),
             Source::Talk => self.serve_talk(now),

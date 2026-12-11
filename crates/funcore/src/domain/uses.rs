@@ -27,6 +27,8 @@ pub enum Use {
     Forget,
     // The device's own recognizer fetched.
     Recognizer,
+    // The window that scans the owner's agent's endpoint opened.
+    Agent,
 }
 
 impl Use {
@@ -37,6 +39,7 @@ impl Use {
             Use::Chat => "chat",
             Use::Forget => "forget",
             Use::Recognizer => "recognizer",
+            Use::Agent => "agent",
             Use::Open(destination) => match destination {
                 Destination::PhotoCamera => "photo",
                 Destination::VideoCamera => "video",

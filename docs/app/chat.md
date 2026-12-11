@@ -108,6 +108,12 @@ While the robot searches the web for a reply, a sound plays round and round at t
 - **The speaker.** It plays aside (`sound::play_aside`): a speaker in use is left to whoever has it, and the moment another player waits for the speaker, the reply's voice with its first sound among them, the card plays out what it holds (85 ms at the most) and the speaker goes to the other. The reader holds the speaker from a reply's first sound to its last passage, so a search in the middle of a spoken reply is silent.
 - **The file.** `crates/funcore/assets/chat/searching.m4a` (`chat::search_sound`), carried in the firmware: one channel of our AAC at 48 kHz, in whole frames of 1024 samples so that its last sample runs into its first.
 
+## The owner's agent
+
+`AGENT` under `FEATURES`, `ROBOT` opens a window that scans a QR code holding the address of the owner's agent, a server that speaks OpenAI's Chat Completions under TLS (Nous Research's Hermes Agent), on its first line and its key on its second (`Scan::Agent`, `r1_funcore::openai::agent`): `https://HOST[:PORT][/PATH]`, any `/v1` at its end left off, and a key of printable characters without blanks. A plain `http` address is refused: the device speaks HTTP under TLS alone ([Network](../firmware/network.md)), and an agent behind `tailscale serve` is reached at its `https://MACHINE.TAILNET.ts.net` address. Any QR generator makes the code, as `printf 'https://box.tail1.ts.net\nKEY' | qrencode -t ansiutf8`. The `agent` thread keeps the endpoint in `.r1metal/agent/endpoint` and the window's second line, `FORGET`, removes it ([Storage](../firmware/storage.md#layout)).
+
+While an endpoint is kept, every turn goes to it instead of OpenAI's model (`run_agent_turn`): the messages are transcribed and stamped as for the robot ([A turn](#a-turn)), written into the day file, and sent together as one user message, `POST ADDRESS/v1/chat/completions` with `stream` true, the model `hermes-agent`, the key as `Authorization: Bearer` and `X-Hermes-Session-Id: r1metal`, so the agent holds one conversation with the device and keeps its own memory and tools. The reply streams onto the screen (`choices[0].delta.content` of each event, up to `[DONE]`), is read aloud as the robot's replies are and goes into the day file. A status of 401 or 403 is the key refused. The robot's thread, memory, onboarding, tools and photos stay its own and are neither sent nor changed meanwhile; a wake goes nowhere. Transcription stays the device's own or OpenAI's (`stt_backend`) and the voice OpenAI's, so the OpenAI key stays needed. Forgetting the endpoint gives the turns back to the robot.
+
 ## Files and threads
 
 | File | Content |
@@ -116,6 +122,7 @@ While the robot searches the web for a reply, a sound plays round and round at t
 | `chat/days/yyyymmdd.md` | the day's recollection |
 | `.r1metal/chat/state` | the plan's seed in hex, `onboarded`, `muted` |
 | `.r1metal/chat/thread` | the thread, one item per line |
+| `.r1metal/agent/endpoint` | the owner's agent's address and key ([The owner's agent](#the-owners-agent)) |
 
 The conversation's files are read once the data partition is available. If a file exists but cannot be read, the conversation stops, so nothing overwrites it. Nothing deletes these files but a click on `FORGET` ([Memory](#memory)).
 
