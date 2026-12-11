@@ -1,8 +1,8 @@
-# r1metal: the source
+# dotr1
 
-The source of [r1metal](https://github.com/nesdeq/r1metal-rabbit-r1), custom firmware for the Rabbit R1.
+dotr1 turns a Rabbit R1 into a voice front end for the owner's own home server: speech is recognised on the device, the conversation goes to the owner's agent (Hermes) and gateway (LiteLLM) over TLS pinned to their certificate, and the answer shows on a 96 x 128 dot-matrix face. No cloud service is required.
 
-**To install r1metal you need nothing from here.** The images, the `r1` flasher for macOS and Linux, the install steps and the owner's manual are in [r1metal-rabbit-r1](https://github.com/nesdeq/r1metal-rabbit-r1), on its [release page](https://github.com/nesdeq/r1metal-rabbit-r1/releases/latest). This repository holds what they are built from and is updated with each release; `Cargo.toml` names the version.
+dotr1 began as a fork of [r1metal](https://github.com/nesdeq/r1metal-rabbit-r1-source) by nesdeq, custom firmware for the Rabbit R1, and keeps its history, its two design rules and its license, the GNU General Public License, version 2 or later. It is being reshaped: the six themes, Signal, calls, the browser, news, summaries, the translator and every OpenAI service are on their way out. Until that is done, the documents below still describe r1metal.
 
 ## Start here
 

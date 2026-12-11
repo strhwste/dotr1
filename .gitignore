@@ -8,3 +8,7 @@
 /kernel/out*/
 /logs/
 .DS_Store
+
+# Working notes kept off the public repository
+*.local.md
+TODO-LINUX.md
