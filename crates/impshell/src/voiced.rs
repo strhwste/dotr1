@@ -6,6 +6,7 @@ use crate::sys;
 use crate::wifi::radio::NetworkDown;
 use r1_funcore::domain::voice::{self, Action, Bid, Hold, Phase, Query, Step, Voice};
 use r1_funcore::openai::fault::Fault;
+use r1_funcore::openai::home::Role;
 use r1_funcore::openai::transcript::{self, Subject};
 use r1_funcore::storage::SaveFault;
 use std::ffi::CStr;
@@ -80,13 +81,21 @@ impl<J: Worker> Shared<J> {
             Query::Voice { sound, seconds } => {
                 self.set_phase(Phase::Writing);
                 // Where words are written down on the device itself, the recognizer reads the sound in the clear
-                // over the loopback; nowhere else it goes to a remote service, for now the one it has always used.
-                if self.account.stt().is_local() {
-                    crate::asr::transcribe(down, &sound).inspect_err(|fault| log!("{unwritten}: {fault}"))
-                } else {
-                    openai::transcript::transcribe(&self.account, down, (&sound, seconds), subject, on_words)
-                        .inspect_err(|fault| log!("{unwritten}: {fault}"))
-                }
+                // over the loopback, and the owner's gateway where it fails; elsewhere the gateway does, or else
+                // OpenAI where no gateway is kept.
+                let gateway = self.account.home(Role::Gateway);
+                let written = match (self.account.stt().is_local(), &gateway) {
+                    (true, None) => crate::asr::transcribe(down, &sound),
+                    (true, Some(gateway)) => crate::asr::transcribe(down, &sound).or_else(|fault| {
+                        log!("{unwritten} on the device, so the gateway is asked: {fault}");
+                        openai::gateway::transcribe(gateway, down, &sound)
+                    }),
+                    (false, Some(gateway)) => openai::gateway::transcribe(gateway, down, &sound),
+                    (false, None) => {
+                        openai::transcript::transcribe(&self.account, down, (&sound, seconds), subject, on_words)
+                    }
+                };
+                written.inspect_err(|fault| log!("{unwritten}: {fault}"))
             }
         }
     }

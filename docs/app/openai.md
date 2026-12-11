@@ -180,3 +180,27 @@ Each field pair is a kind of `Kind` in `Kind`'s order; the cost screen groups th
 | A request for the rundowns is read by the language model (`write::write_rundown_lines`), at its tokens and a cent for each web search among its answer's items, one that came to nothing too; a request said for them is transcribed (`Subject::RundownsRequest`); both as `Entry::work(Kind::Rundown)` | cost to the rundowns, no count |
 
 Parsing: a line is read from its month and its first 5 numbers (fields 2 to 6, `REQUIRED_FIELDS`); a later field that is not a number, or is missing, counts as 0, so a line that ends at field 40 reads with the bell's fields as 0, and words after field 42 are ignored. A line without a month or those 5 numbers is skipped, and so is a line of 6, 8, 17 or 22 words, month included, the lengths of the ledger's older forms (`OLD_FORM_WORDS`). Two lines for the same month are summed. `money::dollars` formats every amount for screens and log: rounded to the cent, `$0.00` for zero, `<$0.01` for a nonzero amount under half a cent. The cost screen shows the ledger ([Interface](interface.md#cost)).
+
+## Home servers
+
+The owner's own servers stand in for OpenAI's, each by a role (`r1_funcore::openai::home::Role`): the **agent** (Nous Research's Hermes Agent), which the robot's turns go to ([Chat](chat.md#the-owners-agent)), and the **gateway** (LiteLLM, which the owner's the home server fills with the home's models), which writes speech down where the device's own recognizer cannot. While either is kept, no OpenAI key is asked for: the key's window no longer opens by itself, and a key's window that asked closes once one is kept.
+
+`HOME SERVERS` under `FEATURES`, `ROBOT` opens a window that scans a server's code (`Scan::Home`), a text of lines:
+
+```
+r1metal-endpoint 1
+role agent|gateway
+url https://HOST[:PORT][/PATH]
+key KEY
+pin sha256:HEX
+```
+
+`url` is the base address, any `/v1` at its end left off; `key` goes as `Authorization: Bearer`; `pin` is the SHA-256 of the server's certificate, 64 hex digits, with or without the colons `openssl x509 -noout -fingerprint -sha256` prints. The device trusts that certificate alone for that server, whatever signed it and whatever names it holds, and the server still proves by its signature that it holds the certificate's key (`Pinned` in `crates/impshell/src/net/tls.rs`), so a self-signed certificate in front of LiteLLM and Hermes on the home network serves and no plain HTTP is spoken. A code read is kept in `.r1metal/home/ROLE` by the `home` thread; the window's lines after the scan's forget each kept role. The log names a server, never its key.
+
+| Service | With a gateway kept |
+|---|---|
+| Speech to text, `stt_backend local` | the device's own recognizer; where it fails, the gateway's `whisper-1` (`/v1/audio/transcriptions`, the recording as 16 kHz WAV) |
+| Speech to text, `stt_backend remote` | the gateway's `whisper-1` |
+
+Any QR generator makes the code, as `qrencode -t ansiutf8 < code.txt`.
+

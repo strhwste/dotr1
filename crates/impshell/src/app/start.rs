@@ -3,7 +3,6 @@ use super::console::{Dispatch, Host, Requests, open_console};
 use super::shell::Shell;
 use super::{App, Parts, Source, mark_slot, require, watch};
 use crate::about::{self, About};
-use crate::agent::Agent;
 use crate::aloud::Reader;
 use crate::bell::Setter;
 use crate::calls::Calls;
@@ -14,6 +13,7 @@ use crate::cost::Cost;
 use crate::display::fb::Framebuffer;
 use crate::display::recorder::Recorder;
 use crate::gallery::Gallery;
+use crate::home::Homes;
 use crate::input::Inputs;
 use crate::magic::Magic;
 use crate::memos::Memos;
@@ -54,7 +54,7 @@ use r1_funcore::gfx::refresh::REFRESH_NS;
 use r1_funcore::hw::power::alarm::Reason;
 use r1_funcore::hw::power::battery;
 use r1_funcore::hw::slots::Marking;
-use r1_funcore::openai::agent;
+use r1_funcore::openai::home;
 use r1_funcore::openai::key;
 use r1_funcore::storage::{CHAT, CHAT_PRIVATE, INTERFACE, NEWS, NOTES, PICTURES, TALKS, VIDEOS};
 use r1_funcore::ui::Ui;
@@ -128,8 +128,8 @@ impl App {
         let account = Account::new(storage.within(&[key::DIRECTORY]), online.clone());
         let recognizer = Recognizer::start(storage.within(&[asr::DIRECTORY]), online.clone());
         let recognizer = require(&mut epoll, Epoll::add, Source::Recognizer, recognizer, Recognizer::fd);
-        let agent = Agent::start(storage.within(&[agent::DIRECTORY]));
-        let agent = require(&mut epoll, Epoll::add, Source::Agent, agent, Agent::fd);
+        let homes = Homes::start(storage.within(&[home::DIRECTORY]));
+        let homes = require(&mut epoll, Epoll::add, Source::Homes, homes, Homes::fd);
         let rundown = require(&mut epoll, Epoll::add, Source::Rundown, Rundown::new(online.clone()), Rundown::fd);
         let keys = require(&mut epoll, Epoll::add, Source::Keys, Keys::start(account.clone()), Keys::fd);
         let magic = Magic::start(storage.within(&[magic::DIRECTORY, PICTURES]), account.clone());
@@ -207,7 +207,7 @@ impl App {
                 router,
                 rundown,
                 recognizer,
-                agent,
+                homes,
                 account,
                 keys,
                 magic,

@@ -16,6 +16,7 @@ use r1_funcore::hw::power::doze::CABLE_LINE;
 use r1_funcore::hw::uevent::Uevent;
 use r1_funcore::input::pose::{to_held_line, to_picked_up_line};
 use r1_funcore::input::to_added_line;
+use r1_funcore::openai::home::Role;
 use r1_funcore::openai::ledger::SummaryKind;
 use r1_funcore::storage::safe::THRICE_WRONG_LINE;
 use r1_funcore::ui::{Action, Reading, Ui};
@@ -80,12 +81,16 @@ impl App {
             Source::Recognizer => {
                 self.cycle.note_change(self.ui.take_recognizer_report(&self.parts.recognizer.latest()))
             }
-            Source::Agent => {
-                let report = self.parts.agent.latest();
-                if let Some(kept) = &report.kept {
-                    self.parts.chat.set_agent(kept.clone());
+            Source::Homes => {
+                let report = self.parts.homes.latest();
+                for (role, kept) in &report.kept {
+                    self.parts.account.set_home(*role, kept.clone());
+                    match role {
+                        Role::Agent => self.parts.chat.set_agent(kept.clone()),
+                        Role::Gateway => {}
+                    }
                 }
-                self.cycle.note_change(self.ui.take_agent_report(&report, now));
+                self.cycle.note_change(self.ui.take_home_report(&report, now));
             }
             Source::Memos => self.serve_memos(now),
             Source::Scribe => self.cycle.note_change(self.ui.take_scribe_report(self.parts.scribe.latest(), now)),

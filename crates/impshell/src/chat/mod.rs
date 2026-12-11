@@ -22,7 +22,7 @@ use r1_funcore::domain::settings::Settings;
 use r1_funcore::domain::shelf::Shelf;
 use r1_funcore::domain::signal::robot::Reply;
 use r1_funcore::domain::voice::{Phase, Voice};
-use r1_funcore::openai::agent::Endpoint;
+use r1_funcore::openai::home::Endpoint;
 use r1_funcore::storage::{SaveFault, has_room};
 use std::io;
 use std::sync::Arc;

@@ -114,8 +114,8 @@ pub struct Ui {
     modem: Option<crate::cell::modem::Status>,
     router: Option<crate::domain::router::Standing>,
     has_tunnel: Option<bool>,
-    // Whether an endpoint of the owner's agent is kept, which the robot's turns go to.
-    has_agent: Option<bool>,
+    // Which of the owner's home servers' endpoints are kept, by `Role`, once the keeper has told.
+    homes: Option<[bool; 2]>,
     bells: screen::bell::Bells,
     rundowns: screen::rundowns::Rundowns,
     notice_count: u32,
@@ -252,7 +252,7 @@ impl Ui {
             modem: None,
             router: None,
             has_tunnel: None,
-            has_agent: None,
+            homes: None,
             bells: screen::bell::Bells::new(),
             rundowns: screen::rundowns::Rundowns::new(),
             notice_count: 0,

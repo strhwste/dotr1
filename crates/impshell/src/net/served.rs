@@ -16,7 +16,7 @@ use std::thread::{self, JoinHandle};
 pub(crate) type Request = (usize, String, Vec<u8>);
 const CLOSE_HEADER: &[u8] = b"\r\nConnection: close\r\n";
 const ROOT: &[u8] = include_bytes!("served/root.der");
-const CERTIFICATE: &[u8] = include_bytes!("served/server.der");
+pub(super) const CERTIFICATE: &[u8] = include_bytes!("served/server.der");
 const KEY: &[u8] = include_bytes!("served/server.key.der");
 
 pub(super) fn add_test_root(mut roots: RootCertStore) -> RootCertStore {

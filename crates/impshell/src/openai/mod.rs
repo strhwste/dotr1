@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod aloud;
 pub mod chat;
+pub mod gateway;
 pub mod image;
 pub mod keys;
 pub mod live;
@@ -22,6 +23,7 @@ use r1_funcore::codec::form::{self, BOUNDARY_BYTES};
 use r1_funcore::domain::settings::Stt;
 use r1_funcore::openai::account::{State, Terms};
 use r1_funcore::openai::fault::Fault;
+use r1_funcore::openai::home::{Endpoint, Role};
 use r1_funcore::openai::key;
 use r1_funcore::openai::ledger::{self, Ledger};
 use r1_funcore::openai::models::{Task, Thinking};
@@ -41,6 +43,8 @@ struct Shared {
     pool: Pool,
     state: Mutex<State>,
     stt: Mutex<Stt>,
+    // The owner's home servers' endpoints kept, by `Role`, which stand in for the key.
+    homes: Mutex<[Option<Endpoint>; 2]>,
     ledger_return: Condvar,
 }
 
@@ -58,6 +62,7 @@ impl Account {
             pool: Pool::default(),
             state,
             stt: Mutex::new(Stt::Local),
+            homes: Mutex::new([None, None]),
             ledger_return: Condvar::new(),
         }))
     }
@@ -112,8 +117,22 @@ impl Account {
         Ok(self.read_key()?.is_some())
     }
 
-    /// Fails where no key is stored, or where the partition cannot tell.
+    /// Takes a home server's endpoint kept, or that none is.
+    pub fn set_home(&self, role: Role, endpoint: Option<Endpoint>) {
+        lock(&self.0.homes)[role as usize] = endpoint;
+    }
+
+    /// The endpoint kept for a role.
+    pub fn home(&self, role: Role) -> Option<Endpoint> {
+        lock(&self.0.homes)[role as usize].clone()
+    }
+
+    /// Fails where neither a key nor a home server's endpoint is kept, or where the partition cannot tell; a home
+    /// server stands in for the key.
     pub fn check_key(&self) -> Result<(), Fault> {
+        if lock(&self.0.homes).iter().any(Option::is_some) {
+            return Ok(());
+        }
         match self.has_key() {
             Ok(true) => Ok(()),
             Ok(false) => Err(Fault::NoKey),

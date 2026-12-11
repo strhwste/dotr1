@@ -61,7 +61,7 @@ In the other five themes each stage of the tree is a menu, a list of lines (`ui/
 | `TOOLS`, and the `ROBOT` that holds it | `5 OF 6 TOOLS ON` |
 | `MEMORY`, `DAYS` | `WHAT IT KEEPS OF YOU`, `WHAT WAS SAID, DAY BY DAY` |
 | `FORGET` | `THE THREAD IT IS GIVEN EVERY TURN` |
-| `AGENT` | `KEPT` while an endpoint of the owner's agent is kept, else `NONE YET` ([Chat](chat.md#the-owners-agent)) |
+| `HOME SERVERS` | the roles kept, `AGENT, GATEWAY`, else `NONE YET` ([Home servers](openai.md#home-servers)) |
 | `SPEECH MODEL` | `CLICK TO FETCH N MB`, `FETCHING, N%`, `ON THE DEVICE` or `FAILED, CLICK TO TRY AGAIN` ([On-device recognition](../../asr/README.md#onto-the-device)) |
 | a setting | its value ([Settings](#settings)) |
 
@@ -85,7 +85,7 @@ Above the suggestions the robot speaks at most two lines: a greeting by hour (`G
 | `CHAT MODEL`, `RECOLLECTION MODEL` | `ROBOT` | the model, `GPT-6.1-TERRA` | the four models, the cheapest first ([OpenAI](openai.md#language-models)) |
 | `CHAT REASONING`, `RECOLLECTION REASONING` | `ROBOT` | the effort, `HIGH` | the efforts the model takes, the least first |
 | `MEMORY`, `DAYS`, `FORGET` | `ROBOT` | | ([The robot's memory](#the-robots-memory)) |
-| `AGENT` | `ROBOT` | `KEPT` or `NONE YET` | opens the window that scans the owner's agent's address and key ([Chat](chat.md#the-owners-agent)) |
+| `HOME SERVERS` | `ROBOT` | the roles kept, or `NONE YET` | opens the window that scans a home server's code ([Home servers](openai.md#home-servers)) |
 | `FETCH BY ITSELF` | `SIGNAL` | `EVERY 60 MIN` or `OFF` | off, 5, 10, 15, 60 min |
 | `READ ALOUD` | `SIGNAL` | `WHAT COMES, BY OPENAI` or `OFF, ONLY SHOWN` | a switch |
 | `SAID MESSAGES` | `SIGNAL` | `AS TEXT, BY OPENAI` or `AS VOICE NOTES` | a switch |

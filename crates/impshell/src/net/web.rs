@@ -7,6 +7,7 @@ use r1_funcore::codec::http::{self, BAD_CHUNKS, BAD_HEADER, Framing, GET, Head, 
 use r1_funcore::net::fetch::{Fetched, ResponseKind, check_read};
 use r1_funcore::net::tls::Purpose;
 use r1_funcore::net::to_web_line;
+use r1_funcore::openai::home::PIN_BYTES;
 use r1_funcore::signal::service::{NO_URL, Request};
 use std::error::Error;
 use std::io::{self, Read, Write};
@@ -41,6 +42,18 @@ fn plain(target: &Target, start: Instant, down: &NetworkDown) -> io::Result<Stre
     let addresses = [SocketAddr::new(host, target.port)];
     let name_time = start.elapsed();
     let (stream, peer, connect_time) = Stream::plain(&addresses, start, down)?;
+    let (tls, tls_ms) = (stream.to_log_text(), start.elapsed().as_millis());
+    log!("{}", to_web_line(&target.host, name_time.as_millis(), &peer, connect_time.as_millis(), &tls, tls_ms));
+    Ok(stream)
+}
+
+/// Resolves the target's host and connects as `reach` does, to a home server trusted by its pinned certificate alone.
+pub fn reach_pinned(target: &Target, pin: &[u8; PIN_BYTES], down: &NetworkDown) -> io::Result<Stream> {
+    let start = Instant::now();
+    let addresses = names::resolve_all(&[&target.host], down).swap_remove(0)?;
+    let addresses: Vec<SocketAddr> = addresses.iter().map(|address| SocketAddr::new(*address, target.port)).collect();
+    let name_time = start.elapsed();
+    let (stream, peer, connect_time) = Stream::reach_pinned(&addresses, &target.host, pin, start, down)?;
     let (tls, tls_ms) = (stream.to_log_text(), start.elapsed().as_millis());
     log!("{}", to_web_line(&target.host, name_time.as_millis(), &peer, connect_time.as_millis(), &tls, tls_ms));
     Ok(stream)

@@ -17,10 +17,10 @@ use r1_funcore::domain::chat::{InputKind, MET_LINE, ONBOARDING_ANSWER, message, 
 use r1_funcore::domain::settings::{Settings, Tool};
 use r1_funcore::domain::signal::robot::Reply as Answered;
 use r1_funcore::domain::voice::{Phase, Query};
-use r1_funcore::openai::agent::Endpoint;
 use r1_funcore::openai::chat::answer::{Answer, Call, Event};
 use r1_funcore::openai::chat::request::{Location, build_tools, function_output, user_message};
 use r1_funcore::openai::fault::Fault;
+use r1_funcore::openai::home::Endpoint;
 use r1_funcore::openai::transcript::Subject;
 use std::ffi::CStr;
 

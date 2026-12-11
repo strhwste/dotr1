@@ -28,7 +28,7 @@ pub(crate) const KEEP_PIN: &str = "KEEP PIN";
 pub(crate) const USB_MODEM: &str = "USB MODEM";
 pub(crate) const VPN: &str = "VPN";
 pub(crate) const TUNNEL: &str = "TUNNEL";
-pub(crate) const AGENT: &str = "AGENT";
+pub(crate) const HOME_SERVERS: &str = "HOME SERVERS";
 pub(crate) const BRIGHTNESS: &str = "BRIGHTNESS";
 pub(crate) const VOLUME: &str = "VOLUME";
 pub(crate) const THEMES: &str = "THEMES";
@@ -84,13 +84,13 @@ pub(crate) const CHECKING: &str = "CHECKING";
 pub(crate) const KEEPING: &str = "KEEPING";
 pub(crate) const OPEN: &str = "OPEN";
 
-/// What the window that scans a code takes by it: the key to OpenAI's services, a tunnel's config, or the owner's
-/// agent's endpoint.
+/// What the window that scans a code takes by it: the key to OpenAI's services, a tunnel's config, or the endpoint of
+/// one of the owner's home servers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scan {
     Key,
     Tunnel,
-    Agent,
+    Home,
 }
 
 impl Scan {
@@ -99,7 +99,7 @@ impl Scan {
         let tag = match self {
             Scan::Key => "key",
             Scan::Tunnel => "router",
-            Scan::Agent => "agent",
+            Scan::Home => "home",
         };
         format!("{tag}: the window's viewfinder read a code of {bytes} bytes")
     }
@@ -196,7 +196,7 @@ pub enum Scene {
     Rundown,
     Key(KeyStep),
     Tunnel(KeyStep),
-    Agent(KeyStep),
+    Servers(KeyStep),
     Safe(SafeStep),
 }
 
@@ -273,7 +273,7 @@ impl Scene {
             Scene::Rundown => (RUNDOWNS, "ENTRY"),
             Scene::Key(step) => ("KEY", step.to_word()),
             Scene::Tunnel(step) => (TUNNEL, step.to_word()),
-            Scene::Agent(step) => (AGENT, step.to_word()),
+            Scene::Servers(step) => (HOME_SERVERS, step.to_word()),
             Scene::Safe(step) => ("SAFE", step.to_word()),
         }
     }
@@ -357,14 +357,14 @@ mod tests {
             [("TUNNEL", "ASKING"), ("TUNNEL", "SCANNING"), ("TUNNEL", "KEEPING"), ("TUNNEL", "DONE")]
         );
         assert_eq!(
-            [Scan::Key.to_log_line(51), Scan::Tunnel.to_log_line(310), Scan::Agent.to_log_line(80)],
+            [Scan::Key.to_log_line(51), Scan::Tunnel.to_log_line(310), Scan::Home.to_log_line(80)],
             [
                 "key: the window's viewfinder read a code of 51 bytes",
                 "router: the window's viewfinder read a code of 310 bytes",
-                "agent: the window's viewfinder read a code of 80 bytes"
+                "home: the window's viewfinder read a code of 80 bytes"
             ]
         );
-        assert_eq!(Scene::Agent(KeyStep::Keeping).to_words(), ("AGENT", "KEEPING"));
+        assert_eq!(Scene::Servers(KeyStep::Keeping).to_words(), ("HOME SERVERS", "KEEPING"));
         let steps = [
             SafeStep::Waiting,
             SafeStep::Typing,

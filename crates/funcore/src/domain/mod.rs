@@ -1,6 +1,5 @@
 //! Layer 4: what the device does for its owner.
 
-pub mod agent;
 pub mod aloud;
 pub mod app;
 pub mod backlog;
@@ -18,6 +17,7 @@ pub mod device;
 pub mod dialogue;
 pub mod flash;
 pub mod gallery;
+pub mod home;
 pub mod keeper;
 pub mod magic;
 pub mod memos;

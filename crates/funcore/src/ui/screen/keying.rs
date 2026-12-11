@@ -1,17 +1,17 @@
 use super::action::Action;
 use super::bar::BarWords;
 use super::{BACKWARD, View, WindowContent};
-use crate::domain::agent::Report as AgentReport;
 use crate::domain::camera::Viewfinder;
 use crate::domain::cause::Cause;
 use crate::domain::chat::tools::Destination;
 use crate::domain::gallery::Kind;
+use crate::domain::home::Report as HomeReport;
 use crate::domain::router::{self, Asker, Order};
 use crate::domain::scene::{self, CHECKING, KEEPING, KeyStep, SCANNING, Scan, Scene};
 use crate::domain::uses::Use;
 use crate::gfx::Rect;
 use crate::net::wireguard::config::Flaw;
-use crate::openai::agent::{self, Endpoint};
+use crate::openai::home::{self, Endpoint, Role};
 use crate::openai::key::{self, CheckResult, Report, SCAN_COMMAND};
 use crate::ui::Ui;
 use crate::ui::corner::WIFI_ICON;
@@ -37,7 +37,7 @@ const NONE_YET: &str = "NONE YET";
 const KEPT: &str = "KEPT";
 const KEY_SET: &str = "KEY SET";
 const CONFIG_SET: &str = "CONFIG SET";
-const AGENT_SET: &str = "AGENT SET";
+const SERVER_SET: &str = "SERVER SET";
 const NOT_A_KEY: &str = "NOT A KEY";
 const NOT_KEPT: &str = "NOT KEPT";
 const NONE_KNOWN: &str = "NONE KNOWN";
@@ -56,10 +56,20 @@ const fn check_word(result: CheckResult) -> &'static str {
     }
 }
 
-const fn agent_flaw_word(flaw: agent::Flaw) -> &'static str {
+const fn home_flaw_word(flaw: home::Flaw) -> &'static str {
     match flaw {
-        agent::Flaw::NoAddress => "NO HTTPS ADDRESS",
-        agent::Flaw::NoKey => "NO KEY",
+        home::Flaw::NotACode => "NOT A SERVER'S CODE",
+        home::Flaw::NoRole => "NO ROLE",
+        home::Flaw::NoAddress => "NO HTTPS ADDRESS",
+        home::Flaw::NoKey => "NO KEY",
+        home::Flaw::NoPin => "NO CERTIFICATE PIN",
+    }
+}
+
+const fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Agent => "THE AGENT",
+        Role::Gateway => "THE GATEWAY",
     }
 }
 
@@ -95,8 +105,8 @@ pub(crate) struct Keying {
     last_scan: Option<Vec<u8>>,
     // What the window asks of the router, until the main loop takes it.
     order: Option<Order>,
-    // What the window asks of the agent's keeper, until the main loop takes it.
-    agent_order: Option<agent::Order>,
+    // What the window asks of the home servers' keeper, until the main loop takes it.
+    home_order: Option<home::Order>,
 }
 
 impl Keying {
@@ -110,7 +120,7 @@ impl Keying {
             failure: None,
             last_scan: None,
             order: None,
-            agent_order: None,
+            home_order: None,
         }
     }
 
@@ -129,7 +139,7 @@ impl Keying {
         match self.subject {
             Scan::Key => Scene::Key(step),
             Scan::Tunnel => Scene::Tunnel(step),
-            Scan::Agent => Scene::Agent(step),
+            Scan::Home => Scene::Servers(step),
         }
     }
 }
@@ -140,14 +150,14 @@ fn write_speech(ui: &Ui, text: &mut String) {
         (Scan::Key, Step::Asking) => "I need an OpenAI key.",
         (Scan::Tunnel, Step::Asking) if ui.has_tunnel == Some(true) => "I keep a tunnel's config.",
         (Scan::Tunnel, Step::Asking) => "I keep no tunnel's config.",
-        (Scan::Agent, Step::Asking) if ui.has_agent == Some(true) => "My turns go to your agent.",
-        (Scan::Agent, Step::Asking) => "My turns go to OpenAI.",
+        (Scan::Home, Step::Asking) if ui.kept_roles().next().is_some() => "I know your servers.",
+        (Scan::Home, Step::Asking) => "I know none of your servers.",
         (_, Step::Scanning) => "Show me the code.",
         (_, Step::Checking(_)) => "I ask OpenAI.",
         (_, Step::Keeping) => "I keep it.",
         (Scan::Key, Step::Done) => "The key works.",
         (Scan::Tunnel, Step::Done) => "The config is kept.",
-        (Scan::Agent, Step::Done) => "Your agent answers now.",
+        (Scan::Home, Step::Done) => "I know that server now.",
     });
 }
 
@@ -208,8 +218,9 @@ impl Ui {
         true
     }
 
+    // A home server stands in for the key: with one kept, nothing asks for OpenAI's.
     fn may_key_be_left(&self) -> bool {
-        self.is_keyed != Some(false)
+        self.is_keyed != Some(false) || self.kept_roles().next().is_some()
     }
 
     // True while the key's window is open and may not be left; the tunnel's may always.
@@ -232,8 +243,13 @@ impl Ui {
         self.open_keying(Scan::Tunnel, scene::TUNNEL, None);
     }
 
-    pub(super) fn open_agent(&mut self) {
-        self.open_keying(Scan::Agent, scene::AGENT, None);
+    pub(super) fn open_home(&mut self) {
+        self.open_keying(Scan::Home, scene::HOME_SERVERS, None);
+    }
+
+    // The roles whose endpoints are kept, in their order: the window's lines after the scan's forget them.
+    fn kept_roles(&self) -> impl Iterator<Item = Role> + '_ {
+        Role::ALL.into_iter().filter(|role| self.homes.is_some_and(|homes| homes[*role as usize]))
     }
 
     fn ask_key(&mut self) {
@@ -259,7 +275,7 @@ impl Ui {
         match (self.keying.subject, &self.keying.step, index) {
             (Scan::Key, Step::Done, 0) => Some(Item::new("DONE", "THE KEY WORKS").with_icon(DONE_ICON)),
             (Scan::Tunnel, Step::Done, 0) => Some(Item::new("DONE", "THE CONFIG IS KEPT").with_icon(DONE_ICON)),
-            (Scan::Agent, Step::Done, 0) => Some(Item::new("DONE", "THE AGENT ANSWERS").with_icon(DONE_ICON)),
+            (Scan::Home, Step::Done, 0) => Some(Item::new("DONE", "THE SERVER IS KEPT").with_icon(DONE_ICON)),
             (_, Step::Done, _) => None,
             (Scan::Key, _, SCAN_LINE) => {
                 Some(Item::lead(SCAN_CODE, format!("MADE BY {SCAN_COMMAND}")).with_icon(SCAN_ICON))
@@ -272,9 +288,10 @@ impl Ui {
             (Scan::Tunnel, _, OTHER_LINE) if self.has_tunnel == Some(true) => {
                 Some(Item::lead(scene::FORGET, "THE CONFIG THAT IS KEPT").with_icon(FORGET_ICON))
             }
-            (Scan::Agent, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, "OF AN ADDRESS AND KEY").with_icon(SCAN_ICON)),
-            (Scan::Agent, _, OTHER_LINE) if self.has_agent == Some(true) => {
-                Some(Item::lead(scene::FORGET, "THE AGENT, FOR OPENAI").with_icon(FORGET_ICON))
+            (Scan::Home, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, "OF A HOME SERVER").with_icon(SCAN_ICON)),
+            (Scan::Home, _, line) => {
+                let role = self.kept_roles().nth(line - OTHER_LINE)?;
+                Some(Item::lead(scene::FORGET, role_name(role)).with_icon(FORGET_ICON))
             }
             _ => None,
         }
@@ -314,24 +331,40 @@ impl Ui {
         true
     }
 
-    // What the agent's line tells: whether an endpoint is kept.
-    pub(super) fn agent_word(&self) -> &'static str {
-        if self.has_agent == Some(true) { KEPT } else { NONE_YET }
+    // What the home servers' line tells: which are kept.
+    pub(super) fn write_home_word(&self, text: &mut String) {
+        let mut kept = self.kept_roles().map(|role| role.to_word());
+        match kept.next() {
+            None => text.push_str(NONE_YET),
+            Some(first) => {
+                text.push_str(&first.to_uppercase());
+                for role in kept {
+                    text.push_str(", ");
+                    text.push_str(&role.to_uppercase());
+                }
+            }
+        }
     }
 
-    /// Takes the agent's keeper's report; true if the screen changed.
+    /// Takes the home servers' keeper's report; true if the screen changed.
     #[must_use]
-    pub fn take_agent_report(&mut self, report: &AgentReport, now_ns: u64) -> bool {
-        let is_asking = self.does_window_ask(Scan::Agent);
+    pub fn take_home_report(&mut self, report: &HomeReport, now_ns: u64) -> bool {
+        let is_asking = self.does_window_ask(Scan::Home);
         let mut has_changed = false;
-        if let Some(kept) = &report.kept {
-            let has_agent = kept.is_some();
-            has_changed = self.has_agent.replace(has_agent) != Some(has_agent);
-            if has_changed && is_asking && self.keying.step == Step::Asking {
+        for (role, kept) in &report.kept {
+            let homes = self.homes.get_or_insert([false; Role::ALL.len()]);
+            has_changed |= core::mem::replace(&mut homes[*role as usize], kept.is_some()) != kept.is_some();
+        }
+        if !report.kept.is_empty() && self.homes.is_some() {
+            if is_asking && self.keying.step == Step::Asking {
                 self.lay_key();
             }
-            if has_changed {
-                self.redeal_lines(&[Use::Agent]);
+            self.redeal_lines(&[Use::Home]);
+            // The key's window asked for what a home server now stands in for, or a home server forgotten leaves none.
+            if self.may_key_be_left() && self.does_window_ask(Scan::Key) && self.keying.step == Step::Asking {
+                self.close_key();
+            } else {
+                has_changed |= self.keep_asking();
             }
         }
         let Some(done) = report.done.filter(|_| is_asking && self.keying.step == Step::Keeping) else {
@@ -348,10 +381,10 @@ impl Ui {
         true
     }
 
-    /// What the agent's window asks of the agent's keeper since this was last asked: an endpoint to keep, or the kept
-    /// one forgotten.
-    pub fn take_agent_order(&mut self) -> Option<agent::Order> {
-        self.keying.agent_order.take()
+    /// What the home servers' window asks of their keeper since this was last asked: an endpoint to keep, or a role's
+    /// forgotten.
+    pub fn take_home_order(&mut self) -> Option<home::Order> {
+        self.keying.home_order.take()
     }
 
     /// What the tunnel's window asks of the router since this was last asked: a config to keep, or the kept one forgotten.
@@ -384,7 +417,10 @@ impl Ui {
             (Step::Asking, _) if self.keying.grid.selection == SCAN_LINE => self.scan_key(),
             (Step::Asking, Scan::Key) => return self.run_action(Use::Open(Destination::Wifi), now_ns),
             (Step::Asking, Scan::Tunnel) => self.keying.order = Some(Order::Forget),
-            (Step::Asking, Scan::Agent) => self.keying.agent_order = Some(agent::Order::Forget),
+            (Step::Asking, Scan::Home) => {
+                let role = self.kept_roles().nth(self.keying.grid.selection - OTHER_LINE);
+                self.keying.home_order = role.map(home::Order::Forget);
+            }
             (Step::Scanning, _) => self.ask_key(),
             (Step::Checking(_) | Step::Keeping, _) => {}
             (Step::Done, _) => self.close_key(),
@@ -472,15 +508,15 @@ impl Ui {
         }
     }
 
-    fn take_agent_scan(&mut self, code: &[u8], now_ns: u64) {
-        let read = core::str::from_utf8(code).map_err(|_| agent::Flaw::NoAddress).and_then(Endpoint::parse);
+    fn take_home_scan(&mut self, code: &[u8], now_ns: u64) {
+        let read = core::str::from_utf8(code).map_err(|_| home::Flaw::NotACode).and_then(Endpoint::parse);
         match read {
             Ok(endpoint) => {
-                self.keying.agent_order = Some(agent::Order::Keep(endpoint));
+                self.keying.home_order = Some(home::Order::Keep(endpoint));
                 (self.keying.step, self.keying.failure) = (Step::Keeping, None);
             }
             Err(flaw) => {
-                self.keying.failure = Some(agent_flaw_word(flaw));
+                self.keying.failure = Some(home_flaw_word(flaw));
                 self.react(Reaction::Shake, now_ns);
             }
         }
@@ -496,7 +532,7 @@ impl Ui {
         match self.keying.subject {
             Scan::Key => self.take_key_scan(code, now_ns),
             Scan::Tunnel => self.take_tunnel_scan(code, now_ns),
-            Scan::Agent => self.take_agent_scan(code, now_ns),
+            Scan::Home => self.take_home_scan(code, now_ns),
         }
         Some(self.keying.subject)
     }
@@ -570,7 +606,7 @@ impl Ui {
         let is_kept = match self.keying.subject {
             Scan::Key => self.is_keyed == Some(true),
             Scan::Tunnel => self.has_tunnel == Some(true),
-            Scan::Agent => self.has_agent == Some(true),
+            Scan::Home => self.kept_roles().next().is_some(),
         };
         let silent_status = match (&self.keying.step, self.keying.subject) {
             (Step::Asking, _) if is_kept => KEPT,
@@ -580,7 +616,7 @@ impl Ui {
             (Step::Keeping, _) => KEEPING,
             (Step::Done, Scan::Key) => KEY_SET,
             (Step::Done, Scan::Tunnel) => CONFIG_SET,
-            (Step::Done, Scan::Agent) => AGENT_SET,
+            (Step::Done, Scan::Home) => SERVER_SET,
         };
         let words = BarWords {
             status: self.keying.failure,

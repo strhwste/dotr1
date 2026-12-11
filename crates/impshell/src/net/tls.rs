@@ -1,9 +1,15 @@
 use crate::net::dial::{self, Wire};
 use crate::wifi::radio::NetworkDown;
 use r1_funcore::net::tls::{Purpose, Roots, Versions, to_text};
+use r1_funcore::openai::home::{PIN_BYTES, is_pinned};
 use r1_funcore::signal::service;
-use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, ClientConnection, HandshakeKind, RootCertStore, StreamOwned};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{
+    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, HandshakeKind, RootCertStore,
+    SignatureScheme, StreamOwned,
+};
 use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::RawFd;
@@ -25,6 +31,71 @@ fn signal_roots() -> RootCertStore {
     roots
 }
 
+// Trusts the one certificate whose SHA-256 is pinned, whatever signed it and whatever names it holds; the server still
+// proves with its signature that it holds the certificate's key.
+#[derive(Debug)]
+struct Pinned {
+    pin: [u8; PIN_BYTES],
+    algorithms: WebPkiSupportedAlgorithms,
+}
+
+impl ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        if is_pinned(&crate::crypto::sha256(end_entity), &self.pin) {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(message, certificate, signed, &self.algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, certificate, signed, &self.algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
+fn provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
+// A configuration of HTTP's terms that trusts the pinned certificate alone; made for each connection, so none resumes.
+fn pinned_config(pin: &[u8; PIN_BYTES]) -> Arc<ClientConfig> {
+    let provider = provider();
+    let verifier = Pinned { pin: *pin, algorithms: provider.signature_verification_algorithms };
+    let mut config = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(rustls::DEFAULT_VERSIONS)
+        .expect("the library's own versions and suites agree")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    config.alpn_protocols = Purpose::Http.protocols().iter().map(|protocol| protocol.to_vec()).collect();
+    Arc::new(config)
+}
+
 fn build_config(purpose: Purpose) -> Arc<ClientConfig> {
     let versions: &[&'static rustls::SupportedProtocolVersion] = match purpose.versions() {
         Versions::Both => rustls::DEFAULT_VERSIONS,
@@ -34,8 +105,7 @@ fn build_config(purpose: Purpose) -> Arc<ClientConfig> {
         Roots::Public => public_roots(),
         Roots::Signal => signal_roots(),
     };
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let mut config = ClientConfig::builder_with_provider(provider)
+    let mut config = ClientConfig::builder_with_provider(provider())
         .with_protocol_versions(versions)
         .expect("the library's own versions and suites agree")
         .with_root_certificates(roots)
@@ -54,6 +124,12 @@ fn config(purpose: Purpose) -> Arc<ClientConfig> {
 pub fn session(name: &str, purpose: Purpose) -> io::Result<ClientConnection> {
     let server = ServerName::try_from(name.to_owned()).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     ClientConnection::new(config(service::to_purpose(name, purpose)), server).map_err(io::Error::other)
+}
+
+// A client's side of TLS toward a home server, trusted by its pinned certificate alone.
+fn pinned_session(name: &str, pin: &[u8; PIN_BYTES]) -> io::Result<ClientConnection> {
+    let server = ServerName::try_from(name.to_owned()).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    ClientConnection::new(pinned_config(pin), server).map_err(io::Error::other)
 }
 
 /// A connection to a server: in the clear to the device's own recognizer, or under TLS to any service.
@@ -75,7 +151,20 @@ impl Stream {
     ) -> io::Result<(Stream, String, Duration)> {
         let wire = dial::connect(addresses, down)?;
         let (peer, connect_time) = (wire.peer(), start.elapsed());
-        Ok((Stream::handshake(wire, name, purpose)?, peer, connect_time))
+        Ok((Stream::handshake(wire, session(name, purpose)?)?, peer, connect_time))
+    }
+
+    // Connects as `reach` does, to a home server trusted by its pinned certificate alone.
+    pub(super) fn reach_pinned(
+        addresses: &[SocketAddr],
+        name: &str,
+        pin: &[u8; PIN_BYTES],
+        start: Instant,
+        down: &NetworkDown,
+    ) -> io::Result<(Stream, String, Duration)> {
+        let wire = dial::connect(addresses, down)?;
+        let (peer, connect_time) = (wire.peer(), start.elapsed());
+        Ok((Stream::handshake(wire, pinned_session(name, pin)?)?, peer, connect_time))
     }
 
     // Connects in the clear to the first of `addresses` that answers, with no TLS and no name: the device's own recognizer on the loopback alone.
@@ -89,8 +178,7 @@ impl Stream {
         Ok((Stream::Plain(wire), peer, connect_time))
     }
 
-    fn handshake(mut wire: Wire, name: &str, purpose: Purpose) -> io::Result<Stream> {
-        let mut session = session(name, purpose)?;
+    fn handshake(mut wire: Wire, mut session: ClientConnection) -> io::Result<Stream> {
         while session.is_handshaking() {
             session.complete_io(&mut wire)?;
         }
@@ -189,11 +277,11 @@ impl Write for Stream {
 mod tests {
     use super::*;
     use crate::net::dial::wait;
-    use crate::net::served::serve;
+    use crate::net::served::{CERTIFICATE, serve};
     use crate::wifi::radio::tests::up;
     use r1_funcore::codec::http;
     use r1_funcore::net::race::TIMEOUT;
-    use std::net::{Ipv4Addr, TcpListener};
+    use std::net::Ipv4Addr;
 
     // Waits as a loop that waits on more than the stream would: until its socket is readable.
     fn await_readable(stream: &Stream) {
@@ -214,7 +302,7 @@ mod tests {
         });
         let down = up();
         let wire = dial::connect(&[SocketAddr::from((Ipv4Addr::LOCALHOST, target.port))], &down).unwrap();
-        let mut stream = Stream::handshake(wire, &target.host, Purpose::Http).unwrap();
+        let mut stream = Stream::handshake(wire, session(&target.host, Purpose::Http).unwrap()).unwrap();
         await_readable(&stream);
         assert!(
             !stream.is_ready().unwrap(),
@@ -236,6 +324,24 @@ mod tests {
     }
 
     #[test]
+    fn pinned_certificate_alone() {
+        let pin = crate::crypto::sha256(CERTIFICATE);
+        let (target, server) = serve("/", |mut connection| connection.write_all(b"home").unwrap());
+        let (down, addresses) = (up(), [SocketAddr::from((Ipv4Addr::LOCALHOST, target.port))]);
+        let (mut stream, ..) = Stream::reach_pinned(&addresses, "192.0.2.1", &pin, Instant::now(), &down).unwrap();
+        let mut buffer = [0u8; 4];
+        stream.read_exact(&mut buffer).unwrap();
+        assert_eq!(&buffer, b"home", "the pinned certificate is trusted whatever name it holds");
+        server.join().unwrap();
+        let (target, _server) = serve("/", |_| {});
+        let addresses = [SocketAddr::from((Ipv4Addr::LOCALHOST, target.port))];
+        let mut other = pin;
+        other[0] ^= 1;
+        let refused = Stream::reach_pinned(&addresses, &target.host, &other, Instant::now(), &down);
+        assert!(refused.is_err(), "another certificate is not, though a public root signed it");
+    }
+
+    #[test]
     fn one_config_per_purpose() {
         for purpose in Purpose::ALL {
             assert!(Arc::ptr_eq(&config(purpose), &config(purpose)), "{purpose:?}");
@@ -248,10 +354,8 @@ mod tests {
             ),
             (0, vec![http::ALPN.to_vec()], vec![http::ALPN.to_vec()])
         );
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let wire = dial::connect(&[listener.local_addr().unwrap()], &up()).unwrap();
         assert!(
-            Stream::handshake(wire, "not a name!", Purpose::Http).is_err(),
+            session("not a name!", Purpose::Http).is_err() && pinned_session("not a name!", &[0; PIN_BYTES]).is_err(),
             "what is no name of a server is refused before a byte is sent"
         );
     }

@@ -308,8 +308,8 @@ impl App {
         for order in self.ui.take_router_order().into_iter().chain(handed) {
             self.parts.router.ask(order);
         }
-        if let Some(order) = self.ui.take_agent_order() {
-            self.parts.agent.give(order);
+        if let Some(order) = self.ui.take_home_order() {
+            self.parts.homes.give(order);
         }
     }
 

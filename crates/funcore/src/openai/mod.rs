@@ -5,6 +5,8 @@ pub mod agent;
 pub mod aloud;
 pub mod chat;
 pub mod fault;
+pub mod gateway;
+pub mod home;
 pub mod image;
 pub mod key;
 pub mod ledger;

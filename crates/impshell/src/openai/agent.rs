@@ -3,9 +3,9 @@
 use crate::net::web;
 use crate::wifi::radio::NetworkDown;
 use r1_funcore::codec::http::{POST, READ_BYTES};
-use r1_funcore::net::tls::Purpose;
-use r1_funcore::openai::agent::{self, Chunk, Endpoint};
+use r1_funcore::openai::agent::{self, Chunk};
 use r1_funcore::openai::fault::Fault;
+use r1_funcore::openai::home::Endpoint;
 use r1_funcore::openai::models::TIMEOUT;
 use r1_funcore::openai::request::Body;
 use std::io::{self, Read};
@@ -17,9 +17,9 @@ pub fn ask(
     down: &NetworkDown,
     mut on_text: impl FnMut(&str),
 ) -> Result<String, Fault> {
-    let target = endpoint.target().ok_or_else(|| Fault::Refused("the agent's address is no URL".into()))?;
+    let target = agent::target(endpoint).ok_or_else(|| Fault::Refused("the agent's address is no URL".into()))?;
     let bearer = endpoint.bearer();
-    let mut stream = web::reach(&target, Purpose::Http, down)?;
+    let mut stream = web::reach_pinned(&target, endpoint.pin(), down)?;
     stream.set_timeout(TIMEOUT);
     web::send(&mut stream, POST, &target, &agent::headers(&bearer), agent::to_body(message).as_bytes())?;
     let mut answer = web::answer(&mut stream, POST)?;

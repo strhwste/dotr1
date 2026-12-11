@@ -183,6 +183,11 @@ pub fn sha1(bytes: &[u8]) -> [u8; 20] {
     digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, bytes).as_ref().try_into().expect("SHA-1 gives twenty bytes")
 }
 
+/// SHA-256 of bytes whole, as a certificate is pinned by.
+pub fn sha256(bytes: &[u8]) -> [u8; 32] {
+    digest::digest(&digest::SHA256, bytes).as_ref().try_into().expect("SHA-256 gives thirty-two bytes")
+}
+
 /// An incremental SHA-256 hash, to compare two copies.
 pub struct Sum(digest::Context);
 
